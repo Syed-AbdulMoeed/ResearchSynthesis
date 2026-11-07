@@ -7,11 +7,15 @@ from database import Paper
 from paper_processor import PaperProcessor
 from trend_checker import TrendChecker
 from trend import get_week_report
+from trend_storage import save_weekly_report     # [J] saves the approved digest (trend_storage.py)
 
 class State(TypedDict):
     new_papers: list[Paper]
     found_new: bool = False
     report: str
+    week_start: str            # [K] the Monday of the week the report covers (needed to save it)
+    input_report: dict         # [K] exactly what the LLM was given (saved with the report)
+    saved_report_id: int       # [K] set by the save node
     
 
 
@@ -32,19 +36,30 @@ def route_on_papers(state: State):
 
 def search_for_trend(state: State):
     checker = TrendChecker()
+    weekly = get_week_report()      # [L] keep what we send, so it can be saved with the answer
 
-    return { "report" :checker.find_trends(get_week_report())}
+    return {"report": checker.find_trends(weekly),
+            "week_start": weekly["week_start"],
+            "input_report": weekly}
 
 
 # [D] The human step. It is its OWN node on purpose: when you resume, LangGraph re-runs the node
 # that called interrupt() from its first line. If this node also called the LLM, the LLM would run
 # again on every resume. Here the only thing before interrupt() is nothing, so re-running is free.
-def review_report(state: State) -> Command[Literal["trend", "__end__"]]:
+def review_report(state: State) -> Command[Literal["trend", "save"]]:
     answer = interrupt({"report": state["report"],
                         "question": "Continue, or repeat the trend step?"})
     if answer == "repeat":
         return Command(goto="trend")      # go back: only the trend node runs again, not search/process
-    return Command(goto=END)              # "continue": go forward (later: the save-digest node)
+    return Command(goto="save")           # "continue": go forward and save the approved report
+
+
+# [M] Only reached after the human said "continue", so repeated drafts are never saved.
+# Saving a week that already has a report REPLACES it, so a re-run is safe (no duplicates).
+def save_report(state: State):
+    report_id = save_weekly_report(state["week_start"], state["report"],
+                                   state["input_report"])
+    return {"saved_report_id": report_id}
 
 
 graph = StateGraph(State)
@@ -53,6 +68,7 @@ graph.add_node("search", search_for_papers)
 graph.add_node("process", process_papers)
 graph.add_node("trend", search_for_trend)
 graph.add_node("review", review_report)      # [E] replaces the unused duplicate "get_trend" node
+graph.add_node("save", save_report)          # [M]
 
 graph.add_edge(START, "search")
 
@@ -67,6 +83,7 @@ graph.add_conditional_edges(
 
 graph.add_edge("process", "trend")
 graph.add_edge("trend", "review")            # [F] was ("trend", END)
+graph.add_edge("save", END)                  # [M] review -> (repeat: trend | continue: save) -> END
 
 app = graph.compile(checkpointer=MemorySaver())   # [G] a checkpointer is required for interrupt()
 
@@ -89,4 +106,6 @@ def run():
 
 
 if __name__ == "__main__":
-    print(run().get("report"))
+    result = run()
+    print(result.get("report"))
+    print("saved report id:", result.get("saved_report_id"))
