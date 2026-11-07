@@ -84,7 +84,16 @@ def get_latest_paper() -> set[str]:
             return {row[0] for row in cur.fetchall()}
 
 
-# I want to insert it in batch
+def get_papers(limit = 5) -> dict:
+    with connect(CONNECTION) as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""
+                SELECT *
+                FROM papers 
+                ORDER BY pub_date DESC
+                LIMIT %s""", [limit])
+            return cur.fetchall()
+
 
 def add_techs(cur, new_keywords: list[dict]):
     """Save the brand-new technologies. Input: normalize()'s `new_keywords`
@@ -208,5 +217,6 @@ def test():
     techs, b = get_known_techs()
     for tech in techs:
         print(tech['aliases'], tech['name'])
+
 #print(get_papers_id())
 #print(get_known_techs())
