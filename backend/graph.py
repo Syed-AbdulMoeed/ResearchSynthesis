@@ -16,6 +16,7 @@ class State(TypedDict):
     week_start: str            # the Monday of the week the report covers (needed to save it)
     input_report: dict         # exactly what the LLM was given (saved with the report)
     saved_report_id: int       # set by the save node
+    thread_id: str
     
 
 
@@ -88,21 +89,39 @@ graph.add_edge("save", END)                  # review -> (repeat: trend | contin
 app = graph.compile(checkpointer=MemorySaver())   # a checkpointer is required for interrupt()
 
 
-def run():
-    import uuid
+def run(thread_id: str):
     # [H] thread_id names this run. A paused run is stored under it, and resuming uses the same id.
     # Interactive: a fresh id each time. For the weekly job use one id per week (e.g. "week-2026-W45").
-    config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+    
+    # Check if a thread is running
 
+    
+    config = {"configurable": {"thread_id": thread_id}}
     result = app.invoke({"new_papers": [], "found_new": False}, config)
 
+    if "__interrupt__" in result:
+        return {"interrupted": True, "thread_id": thread_id, "report": result["report"]}
+    return { "interrupted": False, "thread_id": thread_id, "report": result["report"] }
+
+def resume(thread_id: str, repeat: bool):
+    config = {"configurable": {"thread_id": thread_id}}
+    result = app.invoke(Command(resume="repeat" if repeat else "continue"), config)
+    
+    if "__interrupt__" in result:
+            return {"interrupted": True, "thread_id": thread_id, "report": result["report"]}
+    return { "interrupted": False, "thread_id": thread_id, "report": result["report"]}
+
+
     # [I] While the graph is paused, the result contains "__interrupt__". Show it, ask, resume.
-    while "__interrupt__" in result:
-        print(result["__interrupt__"][0].value["report"])
-        choice = input("[c]ontinue or [r]epeat the trend step? ").strip().lower()
-        result = app.invoke(Command(resume="repeat" if choice.startswith("r") else "continue"), config)
+    #while "__interrupt__" in result:
+    #    print(result["__interrupt__"][0].value["report"])
+    
+        #choice = input("[c]ontinue or [r]epeat the trend step? ").strip().lower()
+        #result = app.invoke(Command(resume="repeat" if choice.startswith("r") else "continue"), config)
 
     return result
+
+
 
 
 if __name__ == "__main__":
