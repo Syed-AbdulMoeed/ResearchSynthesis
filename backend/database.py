@@ -94,6 +94,17 @@ def get_papers(limit = 5) -> dict:
                 LIMIT %s""", [limit])
             return cur.fetchall()
 
+def get_papers_date(start_date, end_date) -> dict:
+    with connect(CONNECTION) as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("""
+                SELECT *
+                FROM papers 
+                WHERE pub_date BWETEEN %s AND %s
+                ORDER BY pub_date DESC
+                """, [start_date, end_date])
+            return cur.fetchall()
+
 
 def add_techs(cur, new_keywords: list[dict]):
     """Save the brand-new technologies. Input: normalize()'s `new_keywords`
