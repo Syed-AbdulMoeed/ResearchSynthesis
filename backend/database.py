@@ -100,7 +100,7 @@ def get_papers_date(start_date, end_date) -> dict:
             cur.execute("""
                 SELECT *
                 FROM papers 
-                WHERE pub_date BWETEEN %s AND %s
+                WHERE pub_date BETWEEN %s AND %s
                 ORDER BY pub_date DESC
                 """, [start_date, end_date])
             return cur.fetchall()
